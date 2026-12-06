@@ -9,17 +9,17 @@
 <body>
   <main class="app">
     <header class="top">
-      <div class="brand-icon">↧</div>
+      <img class="brand-icon" src="icons/icon48.png" width="46" height="46" alt="">
       <div><h1>Save Image As</h1><p>Сохраняйте в нужном формате</p></div>
-      <span class="version">1.0</span>
+      <span class="version" id="version"></span>
     </header>
 
     <section class="section">
-      <label class="section-label" for="format">Формат по умолчанию</label>
-      <div class="format-grid" id="formatGrid">
-        <button class="format-card" data-format="png"><b>PNG</b><span>Без потерь</span></button>
-        <button class="format-card" data-format="jpg"><b>JPG</b><span>Для фото</span></button>
-        <button class="format-card selected" data-format="webp"><b>WebP</b><span>Компактный</span></button>
+      <h2 class="section-label" id="formatLabel">Формат по умолчанию</h2>
+      <div class="format-grid" role="group" aria-labelledby="formatLabel">
+        <button class="format-card" type="button" aria-pressed="false" data-format="png"><b>PNG</b><span>Без потерь</span></button>
+        <button class="format-card" type="button" aria-pressed="false" data-format="jpg"><b>JPG</b><span>Для фото</span></button>
+        <button class="format-card selected" type="button" aria-pressed="true" data-format="webp"><b>WebP</b><span>Компактный</span></button>
       </div>
     </section>
 
@@ -31,8 +31,8 @@
     </section>
 
     <footer>
-      <div class="tip"><span>🖱️</span><p>Нажмите правой кнопкой на изображении → <b>Сохранить изображение как…</b></p></div>
-      <div class="saved" id="savedState">Настройки сохраняются автоматически</div>
+      <div class="tip"><span aria-hidden="true">01</span><p>Правый клик по изображению → <b>Сохранить изображение как…</b></p></div>
+      <div class="saved" id="savedState" role="status">Настройки сохраняются автоматически</div>
       <div class="operation-status" id="operationStatus" role="status" aria-live="polite" hidden></div>
     </footer>
   </main>
