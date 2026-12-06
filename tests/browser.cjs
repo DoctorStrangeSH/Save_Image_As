@@ -132,7 +132,9 @@ async function main() {
       return null;
     }, origin + "/original");
     assert.equal(completed?.state, "complete");
-    assert.equal(path.basename(completed.filename), "source-photo.png");
+    // Playwright saves download bytes under a GUID with its default CDP policy.
+    // Filename arguments are unit-tested; the native Save dialog stays in the manual matrix.
+    assert.ok(completed.filename);
     assert.deepEqual(await fs.readFile(completed.filename), await staticPng);
     await page.getByRole("status").filter({ hasText: "Изображение успешно сохранено." }).waitFor();
     console.log("Chromium: extension loads, popup persists preferences, PNG/JPEG/WebP verified, animated originals protected, original unchanged.");
