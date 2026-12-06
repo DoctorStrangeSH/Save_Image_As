@@ -2,6 +2,10 @@
 
 **Выбирайте формат прямо при сохранении картинки.** Добавляет в контекстное меню изображения пункт «Сохранить изображение как…»: PNG, JPG, WebP или оригинал. Без загрузки в онлайн-конвертер.
 
+<img src="docs/demo.gif" width="374" alt="Настоящее окно Save Image As в Chromium: переключение форматов PNG, JPG и WebP, ползунок качества активен для JPG и WebP.">
+
+[Статичный снимок окна](docs/popup.png) · [Проверки GitHub Actions](https://github.com/DoctorStrangeSH/Save_Image_As/actions/workflows/validate.yml)
+
 ## Попробовать
 
 1. Скачайте `save-image-as-1.1.0.zip` из раздела **Artifacts** последнего успешного [прогона сборки](https://github.com/DoctorStrangeSH/Save_Image_As/actions/workflows/validate.yml) и распакуйте в отдельную папку. GitHub может попросить войти для скачивания.

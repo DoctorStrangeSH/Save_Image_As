@@ -32,8 +32,9 @@ async function releaseBlob(objectUrl) {
 }
 
 async function registerDownload(downloadId, objectUrl = null) {
-  await chrome.storage.session.set({ [downloadKey(downloadId)]: { objectUrl } });
+  // Publish pending before onChanged can consume the registered record.
   await setOperationStatus("pending", "Ожидаем завершения сохранения…");
+  await chrome.storage.session.set({ [downloadKey(downloadId)]: { objectUrl } });
   const [item] = await chrome.downloads.search({ id: downloadId });
   if (item?.state === "complete") await finalizeDownload(downloadId, true);
   else if (item?.state === "interrupted") await finalizeDownload(downloadId, false);
