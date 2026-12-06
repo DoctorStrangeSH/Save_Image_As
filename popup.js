@@ -3,7 +3,10 @@ const quality = document.getElementById("quality");
 const qualityValue = document.getElementById("qualityValue");
 const savedState = document.getElementById("savedState");
 const operationStatus = document.getElementById("operationStatus");
+const qualityHint = document.querySelector(".hint");
+document.getElementById("version").textContent = chrome.runtime.getManifest().version;
 let currentFormat = "webp";
+let writeQueue = Promise.resolve();
 
 async function loadSettings() {
   const [settings, local] = await Promise.all([
@@ -11,14 +14,21 @@ async function loadSettings() {
     chrome.storage.local.get({ lastOperation: null })
   ]);
   currentFormat = ["png", "jpg", "webp"].includes(settings.format) ? settings.format : "webp";
-  quality.value = settings.quality;
-  qualityValue.textContent = `${settings.quality}%`;
+  quality.value = Math.max(10, Math.min(100, Number(settings.quality) || 90));
+  qualityValue.textContent = `${quality.value}%`;
   updateCards();
   renderOperationStatus(local.lastOperation);
 }
 
 function updateCards() {
-  cards.forEach(card => card.classList.toggle("selected", card.dataset.format === currentFormat));
+  cards.forEach(card => {
+    const chosen = card.dataset.format === currentFormat;
+    card.classList.toggle("selected", chosen);
+    card.setAttribute("aria-pressed", String(chosen));
+  });
+  quality.disabled = currentFormat === "png";
+  qualityHint.textContent = quality.disabled ? "PNG сохраняется без потерь; качество не применяется."
+    : "Качество влияет на размер файла JPG и WebP.";
 }
 
 function renderOperationStatus(operation) {
@@ -36,10 +46,18 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.lastOperation) renderOperationStatus(changes.lastOperation.newValue);
 });
 
-async function saveSettings() {
-  const value = Number(quality.value);
-  await chrome.storage.sync.set({ format: currentFormat, quality: value });
-  savedState.textContent = "✓ Настройки сохранены";
+function saveSettings() {
+  const values = { format: currentFormat, quality: Number(quality.value) };
+  writeQueue = writeQueue.then(async () => {
+    try {
+      await chrome.storage.sync.set(values);
+      savedState.textContent = "Настройки сохранены";
+    } catch (error) {
+      console.error(error);
+      savedState.textContent = "Не удалось сохранить настройки";
+    }
+  });
+  return writeQueue;
 }
 
 cards.forEach(card => card.addEventListener("click", async () => {

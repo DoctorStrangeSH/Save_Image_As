@@ -1,4 +1,7 @@
 const downloadKey = id => `download_${id}`;
+const finalizing = new Set();
+const formats = new Set(["original", "png", "jpg", "webp"]);
+let creatingOffscreen;
 
 chrome.downloads.onChanged.addListener(async delta => {
   if (delta.state?.current === "complete") await finalizeDownload(delta.id, true);
@@ -6,19 +9,26 @@ chrome.downloads.onChanged.addListener(async delta => {
 });
 
 async function finalizeDownload(downloadId, succeeded) {
-  const key = downloadKey(downloadId);
-  const stored = await chrome.storage.session.get(key);
-  const record = stored[key];
-  if (!record) return;
-
-  await setOperationStatus(
-    succeeded ? "success" : "error",
-    succeeded ? "Изображение успешно сохранено." : "Загрузка прервана. Попробуйте сохранить изображение ещё раз."
-  );
-  await chrome.storage.session.remove(key);
-  if (record.objectUrl) {
-    try { await chrome.runtime.sendMessage({ target: "offscreen", type: "REVOKE_URL", objectUrl: record.objectUrl }); } catch {}
+  if (finalizing.has(downloadId)) return;
+  finalizing.add(downloadId);
+  try {
+    const key = downloadKey(downloadId);
+    const stored = await chrome.storage.session.get(key);
+    const record = stored[key];
+    if (!record) return;
+    await chrome.storage.session.remove(key);
+    await setOperationStatus(
+      succeeded ? "success" : "error",
+      succeeded ? "Изображение успешно сохранено." : "Загрузка прервана. Попробуйте сохранить изображение ещё раз."
+    );
+    if (record.objectUrl) await releaseBlob(record.objectUrl);
+  } finally {
+    finalizing.delete(downloadId);
   }
+}
+
+async function releaseBlob(objectUrl) {
+  try { await chrome.runtime.sendMessage({ target: "offscreen", type: "REVOKE_URL", objectUrl }); } catch {}
 }
 
 async function registerDownload(downloadId, objectUrl = null) {
@@ -90,7 +100,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 async function updateDefaultMenu() {
   const { format = "webp" } = await chrome.storage.sync.get({ format: "webp" });
-  const label = format.toUpperCase();
+  const label = formats.has(format) && format !== "original" ? format.toUpperCase() : "WebP";
   chrome.contextMenus.update(MENU.default, {
     title: `Сохранить в ${label} (по умолчанию)`
   }, () => void chrome.runtime.lastError);
@@ -102,10 +112,13 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
   if (!format) return;
   if (format === "default") {
     const settings = await chrome.storage.sync.get({ format: "webp" });
-    format = settings.format;
+    format = ["png", "jpg", "webp"].includes(settings.format) ? settings.format : "webp";
   }
 
   try {
+    if (!["http:", "https:", "blob:", "data:"].includes(new URL(info.srcUrl).protocol)) {
+      throw new Error("Эта ссылка недоступна расширению.");
+    }
     if (format === "original") {
       await downloadOriginal(info.srcUrl);
       await chrome.action.setBadgeText({ text: "" });
@@ -127,8 +140,13 @@ async function setOperationStatus(type, message) {
 }
 
 async function downloadOriginal(url) {
-  const filename = makeFilename(url, extensionFromUrl(url) || "img");
-  const downloadId = await chrome.downloads.download({ url, filename, saveAs: true, conflictAction: "uniquify" });
+  const ext = extensionFromUrl(url);
+  const options = { url, saveAs: true, conflictAction: "uniquify" };
+  if (/^(png|apng|jpe?g|jfif|webp|gif|avif|svg|bmp|ico|tiff?)$/.test(ext)) {
+    options.filename = makeFilename(url, ext);
+  }
+  // Otherwise let the browser use the response's suggested name or MIME.
+  const downloadId = await chrome.downloads.download(options);
   await registerDownload(downloadId);
 }
 
@@ -153,30 +171,35 @@ async function convertAndDownload(url, format, quality) {
     });
     await registerDownload(downloadId, response.objectUrl);
   } catch (error) {
-    await chrome.runtime.sendMessage({ target: "offscreen", type: "REVOKE_URL", objectUrl: response.objectUrl });
+    await releaseBlob(response.objectUrl);
     throw error;
   }
 }
 
 async function ensureOffscreenDocument() {
-  const path = "offscreen.html";
-  const url = chrome.runtime.getURL(path);
-  const contexts = await chrome.runtime.getContexts({
-    contextTypes: ["OFFSCREEN_DOCUMENT"],
-    documentUrls: [url]
-  });
-  if (contexts.length) return;
-  await chrome.offscreen.createDocument({
-    url: path,
-    reasons: ["BLOBS"],
-    justification: "Загрузка изображения и преобразование его в выбранный формат."
-  });
+  if (creatingOffscreen) return creatingOffscreen;
+  creatingOffscreen = (async () => {
+    const path = "offscreen.html";
+    const url = chrome.runtime.getURL(path);
+    const contexts = await chrome.runtime.getContexts({
+      contextTypes: ["OFFSCREEN_DOCUMENT"],
+      documentUrls: [url]
+    });
+    if (contexts.length) return;
+    await chrome.offscreen.createDocument({
+      url: path,
+      reasons: ["BLOBS"],
+      justification: "Преобразование выбранного изображения без отправки на сервер."
+    });
+  })();
+  try { await creatingOffscreen; }
+  finally { creatingOffscreen = null; }
 }
 
 function extensionFromUrl(url) {
   try {
     const path = new URL(url).pathname;
-    return path.match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase();
+    return path.match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase() || "";
   } catch {
     return "";
   }
@@ -185,9 +208,11 @@ function extensionFromUrl(url) {
 function makeFilename(url, ext) {
   let name = "image";
   try {
-    const segment = new URL(url).pathname.split("/").filter(Boolean).pop();
+    const source = new URL(url);
+    const segment = /^https?:$/.test(source.protocol) ? source.pathname.split("/").filter(Boolean).pop() : "";
     if (segment) name = decodeURIComponent(segment).replace(/\.[^.]+$/, "");
   } catch {}
-  name = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").slice(0, 100) || "image";
+  name = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").slice(0, 100).replace(/[. ]+$/g, "").trim() || "image";
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(name)) name = "_" + name;
   return `${name}.${ext}`;
 }

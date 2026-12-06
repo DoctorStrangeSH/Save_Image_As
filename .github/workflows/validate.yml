@@ -1,47 +1,52 @@
-name: Validate and package extension
+name: Test and package extension
 
 on:
   push:
-    branches: [main]
+    branches: [main, "codex/save-image-as-portfolio"]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
-  validate:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Validate manifest and required files
-        run: |
-          python -m json.tool manifest.json > /dev/null
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          manifest = json.loads(Path("manifest.json").read_text(encoding="utf-8"))
-          required = [
-              manifest["background"]["service_worker"],
-              manifest["action"]["default_popup"],
-              "offscreen.html", "offscreen.js", "popup.css", "popup.js"
-          ]
-          missing = [name for name in required if not Path(name).is_file()]
-          if missing:
-              raise SystemExit("Missing extension files: " + ", ".join(missing))
-          PY
-      - name: Check JavaScript syntax
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Static and unit checks
         run: |
           node --check background.js
           node --check offscreen.js
           node --check popup.js
-      - name: Package extension
-        if: github.event_name == 'push'
+          npm test
+      - name: Install Chromium for extension testing
+        run: npx playwright install --with-deps chromium
+      - name: Create the installable ZIP
+        run: npm run package
+      - name: Verify the exact packaged extension
+        env:
+          DEMO_DIR: ${{ runner.temp }}/save-image-demo
+          EXTENSION_DIR: ${{ runner.temp }}/installed-extension
         run: |
-          mkdir -p dist
-          zip -r dist/save-image-as.zip manifest.json background.js offscreen.html offscreen.js popup.html popup.css popup.js README.md
+          mkdir -p "$EXTENSION_DIR"
+          unzip dist/*.zip -d "$EXTENSION_DIR"
+          npm run test:browser
       - name: Upload installable ZIP
-        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: save-image-as
-          path: dist/save-image-as.zip
+          path: dist/*.zip
+          if-no-files-found: error
+      - name: Upload real popup captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: save-image-as-demo
+          path: ${{ runner.temp }}/save-image-demo/*.png
           if-no-files-found: error
